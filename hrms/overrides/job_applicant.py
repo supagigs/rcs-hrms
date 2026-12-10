@@ -34,6 +34,51 @@ def validate(doc, method=None):
 			refresh_typed_values(row)
 
 
+def after_insert(doc, method=None):
+	if frappe.flags.in_web_form:
+		link_web_form_attachments(doc)
+
+
+def link_web_form_attachments(doc):
+	"""Attach pre-uploaded web-form files to the newly inserted Job Applicant.
+
+	Attach controls upload files before the Job Applicant exists, so File.before_insert
+	clears attached_to_doctype without a docname and web_form.accept() only links
+	base64 uploads. Without this link, private files stay owned by Guest and HR users
+	get 403 when opening them. Only files uploaded by the applicant's owner are linked.
+	"""
+	attach_fields = [
+		df.fieldname for df in doc.meta.get("fields", {"fieldtype": ("in", ("Attach", "Attach Image"))})
+	]
+	for fieldname in attach_fields:
+		file_url = cstr(doc.get(fieldname)).strip()
+		if not file_url.startswith("/"):
+			continue
+
+		matches = frappe.get_all(
+			"File",
+			filters={
+				"file_url": file_url,
+				"is_folder": 0,
+				"owner": doc.owner,
+				"attached_to_doctype": ["is", "not set"],
+				"attached_to_name": ["is", "not set"],
+			},
+			order_by="creation desc",
+			limit=1,
+			pluck="name",
+			ignore_permissions=True,
+		)
+		if not matches:
+			continue
+
+		file_doc = frappe.get_doc("File", matches[0])
+		file_doc.attached_to_doctype = doc.doctype
+		file_doc.attached_to_name = doc.name
+		file_doc.attached_to_field = fieldname
+		file_doc.save(ignore_permissions=True)
+
+
 def validate_web_form_application(doc):
 	validate_job_opening_is_published(doc)
 	validate_web_form_consent(doc)

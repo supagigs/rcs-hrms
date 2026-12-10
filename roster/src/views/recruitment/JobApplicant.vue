@@ -33,7 +33,12 @@
 
 			<div class="flex min-h-0 flex-1 overflow-hidden">
 				<section class="flex min-w-0 flex-1 flex-col overflow-hidden">
-					<ResumeTab v-if="leftTab === 'resume'" :doc="doc" @updated="onChanged" />
+					<ResumeTab
+						v-if="leftTab === 'resume'"
+						:doc="doc"
+						:attachments="docinfo?.attachments || []"
+						@updated="onChanged"
+					/>
 					<ExperienceTab v-else-if="leftTab === 'experience'" :doc="doc" />
 					<DocumentsTab
 						v-else-if="leftTab === 'documents'"
