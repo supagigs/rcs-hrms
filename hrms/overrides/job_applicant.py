@@ -1,7 +1,6 @@
 import base64
 import binascii
 import json
-from urllib.parse import unquote, urlparse
 
 import frappe
 from frappe import _
@@ -101,12 +100,17 @@ def validate_resume(doc) -> list[str]:
 def is_pdf_upload(value: str) -> bool:
 	"""Whether an uploaded resume is a PDF, by extension, declared type and the file's first bytes.
 
-	The web form posts either the URL of a file uploaded beforehand, or "<file name>,<data URL>",
-	which it saves as a File after insert. Links elsewhere belong in Resume Link, not here.
+	The web form posts either the URL of a file uploaded beforehand (local /files/, /private/files/,
+	or a storage-app URL such as Cloudflare R2's /api/method/...download_file?key=...), or
+	"<file name>,<data URL>", which it saves as a File after insert. Links elsewhere belong in
+	Resume Link, not here.
 	"""
-	if value.startswith(("/files/", "/private/files/")):
-		path = unquote(urlparse(value).path)
-		return path.lower().endswith(".pdf") and read_file_start(value).startswith(PDF_SIGNATURE)
+	if value.startswith("/"):
+		# check the File record's name: a storage-app URL doesn't end in the file's extension
+		file_name = frappe.db.get_value("File", {"file_url": value, "is_folder": 0}, "file_name")
+		if not file_name or not cstr(file_name).lower().endswith(".pdf"):
+			return False
+		return read_file_start(value).startswith(PDF_SIGNATURE)
 
 	filename, _sep, dataurl = value.partition(",")
 	header, _sep, content = dataurl.partition(",")
