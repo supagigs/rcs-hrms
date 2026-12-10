@@ -107,8 +107,8 @@ def is_pdf_upload(value: str) -> bool:
 	"""
 	if value.startswith("/"):
 		# check the File record's name: a storage-app URL doesn't end in the file's extension
-		file_name = frappe.db.get_value("File", {"file_url": value, "is_folder": 0}, "file_name")
-		if not file_name or not cstr(file_name).lower().endswith(".pdf"):
+		file_name = get_uploaded_file_name(value)
+		if not file_name or not file_name.lower().endswith(".pdf"):
 			return False
 		return read_file_start(value).startswith(PDF_SIGNATURE)
 
@@ -123,6 +123,11 @@ def is_pdf_upload(value: str) -> bool:
 		return base64.b64decode(content.strip()[:8]).startswith(PDF_SIGNATURE)
 	except (binascii.Error, ValueError):
 		return False
+
+
+def get_uploaded_file_name(file_url: str) -> str:
+	"""Name of the File at file_url, or "" if there is no such File"""
+	return cstr(frappe.db.get_value("File", {"file_url": file_url, "is_folder": 0}, "file_name"))
 
 
 def read_file_start(file_url: str, size: int = 8) -> bytes:

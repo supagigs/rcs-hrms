@@ -386,13 +386,29 @@ class TestWebFormApplication(HRMSTestSuite):
 			with self.subTest(label), self.assertRaisesRegex(frappe.ValidationError, "must be a PDF"):
 				apply_via_web_form(job_title=opening, resume_attachment=upload)
 
-		# files uploaded before submitting arrive as their URL; the check reads the file's start
-		with patch("hrms.overrides.job_applicant.read_file_start", return_value=b"%PDF-1.7"):
-			self.assertTrue(is_pdf_upload("/private/files/cv.pdf"))
-			self.assertTrue(is_pdf_upload("/files/my%20cv.PDF"))
-			self.assertFalse(is_pdf_upload("/private/files/cv.docx"))
-		with patch("hrms.overrides.job_applicant.read_file_start", return_value=b"PK\x03\x04"):
-			self.assertFalse(is_pdf_upload("/private/files/cv.pdf"))
+		# files uploaded before submitting arrive as their URL; the check uses the File's name
+		# (a storage app's URL doesn't end in it) and reads the file's start
+		r2_url = (
+			"/api/method/frappe_cloudflare_r2.controller.download_file?key=private/2026/12/02/File/ab_cv.pdf"
+		)
+		file_names = {
+			"/private/files/cv.pdf": "cv.pdf",
+			"/files/my%20cv.PDF": "my cv.PDF",
+			"/private/files/cv.docx": "cv.docx",
+			r2_url: "cv.pdf",
+		}
+		with patch(
+			"hrms.overrides.job_applicant.get_uploaded_file_name",
+			side_effect=lambda url: file_names.get(url, ""),
+		):
+			with patch("hrms.overrides.job_applicant.read_file_start", return_value=b"%PDF-1.7"):
+				self.assertTrue(is_pdf_upload("/private/files/cv.pdf"))
+				self.assertTrue(is_pdf_upload("/files/my%20cv.PDF"))
+				self.assertTrue(is_pdf_upload(r2_url))
+				self.assertFalse(is_pdf_upload("/private/files/cv.docx"))
+				self.assertFalse(is_pdf_upload("/private/files/no-such-file.pdf"))
+			with patch("hrms.overrides.job_applicant.read_file_start", return_value=b"PK\x03\x04"):
+				self.assertFalse(is_pdf_upload("/private/files/cv.pdf"))
 
 		# a URL with no File behind it
 		with self.assertRaisesRegex(frappe.ValidationError, "must be a PDF"):
@@ -489,7 +505,8 @@ class TestWebFormAccept(HRMSTestSuite):
 
 		meta = frappe.get_meta("Job Applicant")
 		for field in fields:
-			if field.fieldname and field.fieldtype not in frappe.model.no_value_fields:
+			# Page Break exists only on web forms, so it isn't in no_value_fields
+			if field.fieldname and field.fieldtype not in (*frappe.model.no_value_fields, "Page Break"):
 				self.assertTrue(meta.has_field(field.fieldname), field.fieldname)
 
 	def test_accept(self):
