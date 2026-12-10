@@ -599,19 +599,22 @@ class TestOtherApplicantPaths(HRMSTestSuite):
 		self.assert_untouched(frappe.get_doc("Job Applicant", applicant.name))
 
 	def test_data_import(self):
+		# built the way Data Import builds rows: frappe.new_doc applies defaults (such as status),
+		# which insert skips while in_import is set
+		applicant = frappe.new_doc("Job Applicant")
+		applicant.update(
+			{
+				"applicant_name": "Imported Applicant",
+				"email_id": "imported.applicant@example.com",
+				"job_title": make_opening(EVERY_TYPE).name,
+				"custom_screening_responses": [
+					{"question": "Notice period in days", "question_type": "Number", "answer": "45"}
+				],
+			}
+		)
 		frappe.flags.in_import = True
 		try:
-			applicant = frappe.get_doc(
-				{
-					"doctype": "Job Applicant",
-					"applicant_name": "Imported Applicant",
-					"email_id": "imported.applicant@example.com",
-					"job_title": make_opening(EVERY_TYPE).name,
-					"custom_screening_responses": [
-						{"question": "Notice period in days", "question_type": "Number", "answer": "45"}
-					],
-				}
-			).insert()
+			applicant.insert()
 		finally:
 			frappe.flags.in_import = False
 

@@ -34,7 +34,17 @@ def before_tests():
 
 	enable_all_roles_and_domains()
 	set_defaults()
+	set_offline_pdf_generator()
 	frappe.db.commit()  # nosemgrep
+
+
+def set_offline_pdf_generator():
+	"""Render PDFs with wkhtmltopdf, which CI installs (.github/helper/install.sh).
+
+	New v16 sites default to Chrome, which downloads Chromium on first use, and ERPNext's
+	test suite refuses network calls, so every test that emails a salary slip would fail.
+	"""
+	frappe.db.set_single_value("Print Settings", "pdf_generator", "wkhtmltopdf")
 
 
 def set_defaults():
