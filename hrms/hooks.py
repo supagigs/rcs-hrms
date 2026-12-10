@@ -233,6 +233,7 @@ doc_events = {
 	"Job Applicant": {
 		"before_insert": "hrms.overrides.job_applicant.before_insert",
 		"validate": "hrms.overrides.job_applicant.validate",
+		"after_insert": "hrms.overrides.job_applicant.after_insert",
 	},
 	"Project": {"validate": "hrms.controllers.employee_boarding_controller.update_employee_boarding_status"},
 	"Task": {"on_update": "hrms.controllers.employee_boarding_controller.update_task"},

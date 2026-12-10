@@ -84,20 +84,43 @@
 import { computed, ref } from "vue";
 import { FeatherIcon, FileUploader } from "frappe-ui";
 
-import { JobApplicant, useMethod } from "../../../data/jobApplicant";
+import { Attachment, JobApplicant, useMethod } from "../../../data/jobApplicant";
 import ConfirmDialog from "../ConfirmDialog.vue";
 import IconButton from "../IconButton.vue";
 
-const props = defineProps<{ doc: JobApplicant }>();
+const props = defineProps<{ doc: JobApplicant; attachments?: Attachment[] }>();
 const emit = defineEmits<{ updated: [] }>();
 
 // the attachment wins over the link, the Desk form only previews resume_link
 const resumeUrl = computed(() => props.doc.resume_attachment || props.doc.resume_link || "");
 
+const fileName = (url: string) => {
+	const attached = props.attachments?.find((file) => file.file_url === url)?.file_name;
+	if (attached) return attached;
+
+	let rawPath = url.split("?")[0];
+	try {
+		const parsed = new URL(url, window.location.origin);
+		rawPath =
+			parsed.searchParams.get("file_name") ||
+			parsed.searchParams.get("key") ||
+			parsed.pathname;
+	} catch {
+		// fall back to the URL path when parsing fails
+	}
+	const last = rawPath.split("/").filter(Boolean).pop() || url;
+	try {
+		return decodeURIComponent(last);
+	} catch {
+		return last;
+	}
+};
+
 const previewType = computed(() => {
-	const path = resumeUrl.value.split("?")[0].toLowerCase();
-	if (path.endsWith(".pdf")) return "pdf";
-	if (/\.(png|jpe?g|gif|webp)$/.test(path)) return "image";
+	if (!resumeUrl.value) return null;
+	const name = fileName(resumeUrl.value).toLowerCase();
+	if (name.endsWith(".pdf")) return "pdf";
+	if (/\.(png|jpe?g|gif|webp)$/.test(name)) return "image";
 	return null;
 });
 
@@ -106,15 +129,6 @@ const setValue = useMethod("frappe.client.set_value", () => emit("updated"));
 // replacing an existing resume asks first; the first upload doesn't
 const confirmOpen = ref(false);
 let openSelector: (() => void) | null = null;
-
-const fileName = (url: string) => {
-	const last = url.split("?")[0].split("/").filter(Boolean).pop() || url;
-	try {
-		return decodeURIComponent(last);
-	} catch {
-		return last;
-	}
-};
 
 const replaceMessage = computed(() => {
 	if (props.doc.resume_attachment)

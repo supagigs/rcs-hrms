@@ -573,6 +573,135 @@ class TestWebFormAccept(HRMSTestSuite):
 			self.post({**base, "job_title": make_opening(publish=0).name})
 		self.assertFalse(frappe.db.exists("Job Applicant", "rejected.guest@example.com"))
 
+	def test_preuploaded_resume_is_linked_for_hr_access(self):
+		hr_user = frappe.get_doc(
+			{
+				"doctype": "User",
+				"email": f"hr.{frappe.generate_hash(length=6)}@example.com",
+				"first_name": "HR",
+				"last_name": "Reviewer",
+				"roles": [{"role": "HR User"}],
+			}
+		).insert(ignore_permissions=True)
+
+		r2_url = (
+			"/api/method/frappe_cloudflare_r2.controller.download_file"
+			f"?key=private/2026/12/10/File/{frappe.generate_hash(length=16)}_cv.pdf"
+		)
+		frappe.set_user("Guest")
+		try:
+			file_doc = frappe.get_doc(
+				{
+					"doctype": "File",
+					"file_name": f"cv-{frappe.generate_hash(length=6)}.pdf",
+					"file_url": r2_url,
+					"is_private": 1,
+					"attached_to_doctype": "Job Applicant",
+				}
+			)
+			file_doc.flags.ignore_r2 = True
+			file_doc.insert(ignore_permissions=True)
+		finally:
+			frappe.set_user("Administrator")
+
+		self.assertIsNone(file_doc.attached_to_doctype)
+		opening = make_opening()
+		with patch("hrms.overrides.job_applicant.read_file_start", return_value=b"%PDF-1.4\n"):
+			response = self.post(
+				{
+					"job_title": opening.name,
+					"applicant_name": "Preuploaded Guest",
+					"email_id": f"preuploaded.{frappe.generate_hash(length=6)}@example.com",
+					"resume_attachment": file_doc.file_url,
+					"custom_consent_given": 1,
+				}
+			)
+
+		file_doc.reload()
+		self.assertEqual(file_doc.attached_to_doctype, "Job Applicant")
+		self.assertEqual(file_doc.attached_to_name, response.name)
+		self.assertEqual(file_doc.attached_to_field, "resume_attachment")
+		self.assertTrue(frappe.has_permission("File", "read", doc=file_doc.name, user=hr_user.name))
+		self.assertFalse(frappe.has_permission("File", "read", doc=file_doc.name, user="Guest"))
+
+	def test_accept_does_not_reattach_other_users_file(self):
+		r2_url = (
+			"/api/method/frappe_cloudflare_r2.controller.download_file"
+			f"?key=private/2026/12/10/File/{frappe.generate_hash(length=16)}_secret.pdf"
+		)
+		other_file = frappe.get_doc(
+			{
+				"doctype": "File",
+				"file_name": f"secret-{frappe.generate_hash(length=6)}.pdf",
+				"file_url": r2_url,
+				"is_private": 1,
+			}
+		)
+		other_file.flags.ignore_r2 = True
+		other_file.insert(ignore_permissions=True)
+
+		opening = make_opening()
+		with patch("hrms.overrides.job_applicant.read_file_start", return_value=b"%PDF-1.4\n"):
+			self.post(
+				{
+					"job_title": opening.name,
+					"applicant_name": "Spoof Attempt",
+					"email_id": f"spoof.{frappe.generate_hash(length=6)}@example.com",
+					"resume_attachment": other_file.file_url,
+					"custom_consent_given": 1,
+				}
+			)
+
+		other_file.reload()
+		self.assertIsNone(other_file.attached_to_doctype)
+		self.assertIsNone(other_file.attached_to_name)
+
+	def test_patch_links_files_uploaded_before_the_fix(self):
+		from hrms.patches.v16_0.link_web_form_job_applicant_attachments import execute
+
+		def make_file(owner, name):
+			file_doc = frappe.get_doc(
+				{
+					"doctype": "File",
+					"file_name": f"{name}-{frappe.generate_hash(length=6)}.pdf",
+					"file_url": "/api/method/frappe_cloudflare_r2.controller.download_file"
+					f"?key=private/2026/12/10/File/{frappe.generate_hash(length=16)}_{name}.pdf",
+					"is_private": 1,
+				}
+			)
+			file_doc.flags.ignore_r2 = True
+			file_doc.insert(ignore_permissions=True)
+			file_doc.db_set("owner", owner)
+			return file_doc
+
+		# what a web form submission left behind before the fix: the applicant and its upload both
+		# owned by Guest, the File not attached to anything
+		resume = make_file("Guest", "resume")
+		someone_elses = make_file("Administrator", "other")
+		with patch("hrms.overrides.job_applicant.read_file_start", return_value=b"%PDF-1.4\n"):
+			applicant = frappe.get_doc(
+				{
+					"doctype": "Job Applicant",
+					"applicant_name": "Before The Fix",
+					"email_id": f"before.fix.{frappe.generate_hash(length=6)}@example.com",
+					"job_title": make_opening().name,
+					"resume_attachment": resume.file_url,
+					"custom_supporting_document_1": someone_elses.file_url,
+				}
+			).insert(ignore_permissions=True)
+		applicant.db_set("owner", "Guest")
+		resume.reload()
+		self.assertIsNone(resume.attached_to_doctype)
+
+		execute()
+
+		resume.reload()
+		self.assertEqual(resume.attached_to_doctype, "Job Applicant")
+		self.assertEqual(resume.attached_to_name, applicant.name)
+		self.assertEqual(resume.attached_to_field, "resume_attachment")
+		someone_elses.reload()
+		self.assertIsNone(someone_elses.attached_to_doctype)
+
 
 class TestOtherApplicantPaths(HRMSTestSuite):
 	"""Inserts that don't come from the web form must keep working with none of the new fields set"""
