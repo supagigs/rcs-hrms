@@ -305,9 +305,22 @@
 	const RESUME_NOT_PDF = () => __("Your resume must be a PDF file (.pdf)");
 
 	// an uploaded file's URL, or "<file name>,<data URL>" before upload
+	// an uploaded file's URL (local, or a storage app's ?key=... URL), or "<file name>,<data URL>" before upload
 	function is_pdf_name(value) {
-		const name = value.startsWith("/") ? value.split("?")[0] : value.split(",")[0];
-		return name.toLowerCase().endsWith(".pdf");
+		if (value.startsWith("/")) {
+			const url = new URL(value, window.location.origin);
+			const name = url.searchParams.get("key") || url.pathname;
+			return decodeURIComponent(name).toLowerCase().endsWith(".pdf");
+		}
+		return value.split(",")[0].toLowerCase().endsWith(".pdf");
+	}
+
+	// web forms have no frm, so the Attach control doesn't send a doctype; guest uploads
+	// are checked against System Settings > Allowed DocTypes for Guest Uploads
+	function tag_upload_doctype(field) {
+		if (!field) return;
+		const options = typeof field.df.options === "object" ? field.df.options : {};
+		field.df.options = { ...options, doctype: "Job Applicant" };
 	}
 
 	function is_pdf_file(file) {
@@ -384,6 +397,11 @@
 		const $area = $('<div class="screening-questions"></div>').appendTo(container.$wrapper);
 
 		restrict_resume_to_pdf(web_form.fields_dict.resume_attachment);
+		[
+			"resume_attachment",
+			"custom_supporting_document_1",
+			"custom_supporting_document_2",
+		].forEach((fieldname) => tag_upload_doctype(web_form.fields_dict[fieldname]));
 		show_opening_title();
 		// ?job_title is read once here; the change handler covers the value being set later
 		load_questions(frappe.utils.get_query_params().job_title);
@@ -436,7 +454,9 @@
 			frappe.msgprint({
 				title: __("Please check your application"),
 				indicator: "red",
-				message: `<ul><li>${errors.map((error) => error.message).join("</li><li>")}</li></ul>`,
+				message: `<ul><li>${errors
+					.map((error) => error.message)
+					.join("</li><li>")}</li></ul>`,
 			});
 			return false;
 		}

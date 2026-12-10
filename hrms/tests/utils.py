@@ -27,6 +27,7 @@ class BootStrapTestData:
 		self.update_email_account_settings()
 		self.update_system_settings()
 		self.update_hr_settings()
+		self.update_print_settings()
 		# TODO: clean up
 		if frappe.db.get_value("Holiday List Assignment", {"assigned_to": "_Test Company"}, "docstatus") == 0:
 			frappe.get_doc("Holiday List Assignment", {"assigned_to": "_Test Company"}).submit()
@@ -345,6 +346,11 @@ class BootStrapTestData:
 
 	def update_hr_settings(self):
 		frappe.db.set_single_value("HR Settings", "leave_approver_mandatory_in_leave_application", 0)
+
+	def update_print_settings(self):
+		# v16 sites default to chrome, which downloads Chromium on first use, and ERPNext's test
+		# suite refuses network calls; CI installs wkhtmltopdf (.github/helper/install.sh)
+		frappe.db.set_single_value("Print Settings", "pdf_generator", "wkhtmltopdf")
 
 	def make_records(self, key, records):
 		doctype = records[0].get("doctype")

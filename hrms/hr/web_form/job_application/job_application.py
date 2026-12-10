@@ -20,7 +20,7 @@ SKIPPED_FIELDTYPES = ("Link", "Dynamic Link", "Table", "Table MultiSelect", "Att
 
 def get_context(context):
 	web_form_doc = context.get("web_form_doc")
-	if not web_form_doc or context.get("is_list"):
+	if web_form_doc is None or context.get("is_list"):
 		return
 
 	for field in web_form_doc.get("web_form_fields") or []:
